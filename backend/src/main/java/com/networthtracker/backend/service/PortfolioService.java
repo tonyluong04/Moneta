@@ -38,8 +38,8 @@ public class PortfolioService {
 
     /**
      * Both sides are summed here in java, not SQL: an asset's worth comes from
-     * getValue(), which from Phase 5 is derived (quantity x live price) and is not a
-     * column SQL could add up. Liabilities go through getValue() too, so the two
+     * getValue(), which for Shares and Crypto is derived (quantity x live price) and
+     * is not a column SQL could add up. Liabilities go through getValue() too, so the two
      * sides are treated the same way and the sign is applied once, for net worth.
      *
      * Every row is converted to the preferred currency before it is added, and the

@@ -21,16 +21,25 @@ public class CreateAssetRequest {
     private Integer categoryId;
 
     /**
-     * Required even though the column is nullable. Today every asset is valued by
-     * hand, so a missing value is a mistake rather than a state worth storing.
-     * Phase 5 relaxes this to "a manual value OR a ticker and a quantity" — a
-     * validation change, not a migration, which is why the column stayed permissive.
+     * Required for a category valued by hand, refused for Shares and Crypto — which
+     * one depends on the category's price_source, so AssetService checks it, not an
+     * annotation here.
      */
-    @NotNull(message = "Value is required")
     @DecimalMin(value = "0.00", message = "Value cannot be negative")
     @Digits(integer = 13, fraction = 2, message = "Value can have at most 2 decimal places")
     private BigDecimal manualValue;
 
+    // Shares and Crypto only, in Yahoo Finance format (CBA.AX, BTC-USD); stored
+    // trimmed and upper-cased
+    @Size(max = 20, message = "Ticker must be at most 20 characters")
+    private String tickerSymbol;
+
+    // Shares and Crypto only. 10 decimal places so a fraction of a coin survives
+    @DecimalMin(value = "0", inclusive = false, message = "Quantity must be more than zero")
+    @Digits(integer = 14, fraction = 10, message = "Quantity can have at most 10 decimal places")
+    private BigDecimal quantity;
+
+    // ignored for Shares and Crypto: the price service sets it from the quote
     @SupportedCurrency
     private String currency;
 
@@ -61,6 +70,22 @@ public class CreateAssetRequest {
 
     public void setManualValue(BigDecimal manualValue) {
         this.manualValue = manualValue;
+    }
+
+    public String getTickerSymbol() {
+        return tickerSymbol;
+    }
+
+    public void setTickerSymbol(String tickerSymbol) {
+        this.tickerSymbol = tickerSymbol;
+    }
+
+    public BigDecimal getQuantity() {
+        return quantity;
+    }
+
+    public void setQuantity(BigDecimal quantity) {
+        this.quantity = quantity;
     }
 
     public String getCurrency() {

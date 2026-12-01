@@ -53,6 +53,11 @@ public class AssetCategory {
         createdAt = LocalDateTime.now();
     }
 
+    // Shares and Crypto: valued as ticker + quantity × live price, not typed in
+    public boolean isLivePriced() {
+        return priceSource != null;
+    }
+
     public Integer getId() {
         return id;
     }

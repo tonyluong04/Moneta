@@ -106,7 +106,7 @@ export default function AssetManager({ currency, onChanged }: AssetManagerProps)
     reset({
       name: asset.name,
       categoryId: String(asset.category.id),
-      value: String(asset.manualValue),
+      value: asset.manualValue === null ? '' : String(asset.manualValue),
     });
     formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }

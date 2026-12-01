@@ -10,6 +10,8 @@ package com.networthtracker.backend.entity;
  */
 public enum PriceSource {
 
-    STOCK,   // 5.1 — Yahoo Finance / Alpha Vantage
-    CRYPTO   // 5.2 — CoinGecko
+    // both priced by Yahoo Finance (PriceService); the two differ only in their form
+    // and holdings page ("Number of Shares" vs "Quantity", PRD §4.3.3)
+    STOCK,
+    CRYPTO
 }

@@ -6,14 +6,11 @@ import java.time.LocalDateTime;
 /**
  * An asset as sent back to the frontend.
  *
- * The Phase 5 pricing columns (ticker, quantity, live price...) are deliberately
- * absent: the API should not advertise what it cannot do yet.
- *
- * Note the two money fields. `value` is what the asset is worth, and is what every
- * display and total reads; `manualValue` exists only to pre-fill the edit form.
- * Today they are equal, but in Phase 5 `value` becomes quantity x live price for
- * shares and crypto — and because the frontend already reads `value`, that change
- * touches no frontend code at all.
+ * Note the money fields. `value` is what the asset is worth, and is what every
+ * display and total reads. For a category valued by hand it equals `manualValue`;
+ * for Shares and Crypto it is quantity x lastLivePrice, and `manualValue` is null.
+ * Either way `manualValue`, `tickerSymbol` and `quantity` exist to pre-fill the
+ * edit form, and `category.priceSource` says which of the two forms to show.
  */
 public class AssetResponse {
 
@@ -22,6 +19,13 @@ public class AssetResponse {
     private AssetCategorySummary category; // nested id + name, like BudgetEntryResponse
     private String currency;
     private BigDecimal manualValue;
+    // Shares and Crypto only; null for everything valued by hand
+    private String tickerSymbol;
+    private BigDecimal quantity;
+    // in `currency`; null until the first refresh (5.3), which is when `value` stops being 0
+    private BigDecimal lastLivePrice;
+    private LocalDateTime lastPriceUpdatedAt;
+    // native, rounded to the currency's minor unit
     private BigDecimal value;
     // `value` converted to the user's preferred currency and rounded to its minor
     // unit — what lists show first, with the native `value` beside it
@@ -71,6 +75,38 @@ public class AssetResponse {
 
     public void setManualValue(BigDecimal manualValue) {
         this.manualValue = manualValue;
+    }
+
+    public String getTickerSymbol() {
+        return tickerSymbol;
+    }
+
+    public void setTickerSymbol(String tickerSymbol) {
+        this.tickerSymbol = tickerSymbol;
+    }
+
+    public BigDecimal getQuantity() {
+        return quantity;
+    }
+
+    public void setQuantity(BigDecimal quantity) {
+        this.quantity = quantity;
+    }
+
+    public BigDecimal getLastLivePrice() {
+        return lastLivePrice;
+    }
+
+    public void setLastLivePrice(BigDecimal lastLivePrice) {
+        this.lastLivePrice = lastLivePrice;
+    }
+
+    public LocalDateTime getLastPriceUpdatedAt() {
+        return lastPriceUpdatedAt;
+    }
+
+    public void setLastPriceUpdatedAt(LocalDateTime lastPriceUpdatedAt) {
+        this.lastPriceUpdatedAt = lastPriceUpdatedAt;
     }
 
     public BigDecimal getValue() {

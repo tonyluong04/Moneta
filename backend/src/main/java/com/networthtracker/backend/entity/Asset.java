@@ -35,34 +35,28 @@ public class Asset {
     private String notes;
 
     /**
-     * What the user says it is worth. Null is meaningful: from Phase 5 a share or
-     * coin is valued as quantity x lastLivePrice and leaves this unset, which is
-     * how "priced by the API" stays distinguishable from "worth nothing".
+     * What the user says it is worth. Always null for Shares and Crypto, which are
+     * valued as quantity x lastLivePrice instead — V13's CHECK refuses a row with both.
      */
     @Column(name = "manual_value", precision = 15, scale = 2)
     private BigDecimal manualValue;
 
-    // ---- Phase 5 (live pricing). Mapped now so the entity is not reopened later. ----
+    // ---- live pricing: Shares and Crypto only, null on every other row ----
 
+    // Yahoo Finance format, trimmed and upper-cased — the same key PriceService caches by
     @Column(name = "ticker_symbol", length = 20)
     private String tickerSymbol;
 
-    @Column(name = "coin_id", length = 50)
-    private String coinId;
-
-    @Column(precision = 20, scale = 8)
+    @Column(precision = 24, scale = 10)
     private BigDecimal quantity;
 
-    @Column(name = "purchase_price", precision = 15, scale = 2)
-    private BigDecimal purchasePrice;
-
-    @Column(name = "last_live_price", precision = 15, scale = 2)
+    @Column(name = "last_live_price", precision = 24, scale = 10)
     private BigDecimal lastLivePrice;
 
     @Column(name = "last_price_updated_at")
     private LocalDateTime lastPriceUpdatedAt;
 
-    // ---- end Phase 5 ----
+    // ---- end live pricing ----
 
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
@@ -84,14 +78,24 @@ public class Asset {
     }
 
     /**
-     * What this asset contributes to the portfolio total.
+     * What this asset contributes to the portfolio total, in its own currency.
      *
-     * Today that is always the manual value, with null treated as zero. Phase 5
-     * extends this to quantity x lastLivePrice for shares and crypto, which is why
-     * the rest of the code asks for this rather than reading manualValue directly.
+     * The category decides how: Shares and Crypto are quantity x lastLivePrice —
+     * worth nothing until a price has been fetched (PRD §4.3.3) — and everything
+     * else is the manual value. Unrounded: callers sum first and round once.
      */
     public BigDecimal getValue() {
+        if (isLivePriced()) {
+            return quantity != null && lastLivePrice != null
+                    ? quantity.multiply(lastLivePrice)
+                    : BigDecimal.ZERO;
+        }
         return manualValue != null ? manualValue : BigDecimal.ZERO;
+    }
+
+    // priced from a ticker rather than typed in — read off the category, never its name
+    public boolean isLivePriced() {
+        return category.isLivePriced();
     }
 
     public Integer getId() {
@@ -158,28 +162,12 @@ public class Asset {
         this.tickerSymbol = tickerSymbol;
     }
 
-    public String getCoinId() {
-        return coinId;
-    }
-
-    public void setCoinId(String coinId) {
-        this.coinId = coinId;
-    }
-
     public BigDecimal getQuantity() {
         return quantity;
     }
 
     public void setQuantity(BigDecimal quantity) {
         this.quantity = quantity;
-    }
-
-    public BigDecimal getPurchasePrice() {
-        return purchasePrice;
-    }
-
-    public void setPurchasePrice(BigDecimal purchasePrice) {
-        this.purchasePrice = purchasePrice;
     }
 
     public BigDecimal getLastLivePrice() {

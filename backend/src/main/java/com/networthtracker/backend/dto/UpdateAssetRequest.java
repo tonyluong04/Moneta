@@ -7,7 +7,8 @@ import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
 
-// editing an asset. every field optional — only the ones sent are applied.
+// editing an asset. every field optional — only the ones sent are applied, within
+// the category's rules (manual value, or ticker + quantity) — see AssetService.
 // unlike a budget row, category here is an ordinary attribute and may change
 // (something filed under Other assets, later reclassified as Shares).
 public class UpdateAssetRequest {
@@ -21,6 +22,14 @@ public class UpdateAssetRequest {
     @Digits(integer = 13, fraction = 2, message = "Value can have at most 2 decimal places")
     private BigDecimal manualValue;
 
+    @Size(max = 20, message = "Ticker must be at most 20 characters")
+    private String tickerSymbol;
+
+    @DecimalMin(value = "0", inclusive = false, message = "Quantity must be more than zero")
+    @Digits(integer = 14, fraction = 10, message = "Quantity can have at most 10 decimal places")
+    private BigDecimal quantity;
+
+    // ignored for Shares and Crypto: the price service sets it from the quote
     @SupportedCurrency
     private String currency;
 
@@ -51,6 +60,22 @@ public class UpdateAssetRequest {
 
     public void setManualValue(BigDecimal manualValue) {
         this.manualValue = manualValue;
+    }
+
+    public String getTickerSymbol() {
+        return tickerSymbol;
+    }
+
+    public void setTickerSymbol(String tickerSymbol) {
+        this.tickerSymbol = tickerSymbol;
+    }
+
+    public BigDecimal getQuantity() {
+        return quantity;
+    }
+
+    public void setQuantity(BigDecimal quantity) {
+        this.quantity = quantity;
     }
 
     public String getCurrency() {
