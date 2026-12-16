@@ -3,6 +3,7 @@ import type {
   Asset,
   AssetCategory,
   CreateAssetRequest,
+  RefreshPricesResponse,
   UpdateAssetRequest,
 } from '@/types/asset';
 
@@ -29,6 +30,17 @@ export function updateAsset(id: number, body: UpdateAssetRequest): Promise<Asset
   return apiFetch<Asset>(`/api/v1/assets/${id}`, {
     method: 'PUT',
     body: JSON.stringify(body),
+  });
+}
+
+/**
+ * POST /api/v1/assets/refresh-prices — prices every live-priced holding the user
+ * owns from the feed. No body, and no `priceSource` filter: the manage panel lists
+ * shares and crypto together, so it refreshes both (5.5's pages send their own).
+ */
+export function refreshPrices(): Promise<RefreshPricesResponse> {
+  return apiFetch<RefreshPricesResponse>('/api/v1/assets/refresh-prices', {
+    method: 'POST',
   });
 }
 

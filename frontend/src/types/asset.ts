@@ -44,19 +44,61 @@ export interface Asset {
   updatedAt: string;
 }
 
-/**
- * Mirrors CreateAssetRequest. No currency: the backend stores the user's
- * preferred currency when none is sent (the 7.4 dropdown will start sending one).
- */
-export interface CreateAssetRequest {
+/** What every asset request carries, whichever of the two forms it came from. */
+interface AssetRequestBase {
   name: string;
   categoryId: number;
+}
+
+/** A category valued by hand: a typed value, and never a ticker. */
+export interface ManualAssetRequest extends AssetRequestBase {
   manualValue: number;
 }
 
-/** Mirrors UpdateAssetRequest — every field optional; no currency, so the row keeps its own. */
-export interface UpdateAssetRequest {
-  name?: string;
-  categoryId?: number;
-  manualValue?: number;
+/**
+ * Shares and Crypto: ticker + quantity, and never a value — the price feed values
+ * the holding. No currency either; the feed sets it from the quote (PRD §4.3.3).
+ */
+export interface LivePricedAssetRequest extends AssetRequestBase {
+  tickerSymbol: string;
+  quantity: number;
+}
+
+/**
+ * Mirrors CreateAssetRequest. A union, because the backend refuses a value on a
+ * live-priced category and refuses a ticker on a manual one: the category's
+ * price_source picks the shape, so a mixed payload will not compile.
+ *
+ * No currency: the backend stores the user's preferred currency when none is sent
+ * (the 7.4 dropdown will start sending one for manual rows).
+ */
+export type CreateAssetRequest = ManualAssetRequest | LivePricedAssetRequest;
+
+/**
+ * Mirrors UpdateAssetRequest, where every field is optional and only the ones
+ * sent are applied — so a later partial edit (5.6's drawer) types cleanly. The
+ * either/or still holds: a value and a ticker can never be sent together, even
+ * when the category change is what swaps one valuation for the other.
+ */
+export type UpdateAssetRequest = Partial<ManualAssetRequest> | Partial<LivePricedAssetRequest>;
+
+/** Mirrors PriceFailureReason — why one holding came back unpriced. */
+export type PriceFailureReason = 'NOT_FOUND' | 'UNAVAILABLE' | 'CURRENCY_UNSUPPORTED';
+
+/** Mirrors PriceFailure. */
+export interface PriceFailure {
+  assetId: number;
+  tickerSymbol: string;
+  reason: PriceFailureReason;
+}
+
+/**
+ * Mirrors RefreshPricesResponse. `assets` is every holding the refresh covered,
+ * priced or not — the failures are listed again in `failures` with a reason, and
+ * a holding that could not be priced keeps the price it already had.
+ */
+export interface RefreshPricesResponse {
+  refreshedAt: string;
+  assets: Asset[];
+  failures: PriceFailure[];
 }

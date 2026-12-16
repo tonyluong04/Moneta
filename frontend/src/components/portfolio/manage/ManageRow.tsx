@@ -14,6 +14,8 @@ interface ManageRowProps {
    */
   nativeAmount?: string;
   negative?: boolean;
+  /** Greys `amount` when it is a note rather than a figure ("Not priced yet"). */
+  muted?: boolean;
   /** The row currently loaded into the form above. */
   isBeingEdited: boolean;
   onEdit: () => void;
@@ -27,6 +29,7 @@ export default function ManageRow({
   amount,
   nativeAmount,
   negative = false,
+  muted = false,
   isBeingEdited,
   onEdit,
   onDelete,
@@ -44,7 +47,11 @@ export default function ManageRow({
       </div>
       <span className="text-right tabular-nums">
         <span
-          className={cn('text-sm font-medium', negative ? 'text-red-600' : 'text-gray-900')}
+          className={cn(
+            'text-sm font-medium text-gray-900',
+            negative && 'text-red-600',
+            muted && 'text-gray-400 italic',
+          )}
         >
           {amount}
         </span>
