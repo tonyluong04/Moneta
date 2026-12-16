@@ -53,6 +53,10 @@ public class Asset {
     @Column(name = "last_live_price", precision = 24, scale = 10)
     private BigDecimal lastLivePrice;
 
+    // the quote's own time — yahoo's regularMarketTime, not when we fetched it, so a
+    // friday close still reads friday on a sunday. V8's column comment says "when that
+    // fetch happened"; that was the plan before 5.3, and the migration is applied, so its
+    // text is frozen
     @Column(name = "last_price_updated_at")
     private LocalDateTime lastPriceUpdatedAt;
 

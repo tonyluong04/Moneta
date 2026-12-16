@@ -2,7 +2,9 @@ package com.networthtracker.backend.controller;
 
 import com.networthtracker.backend.dto.AssetResponse;
 import com.networthtracker.backend.dto.CreateAssetRequest;
+import com.networthtracker.backend.dto.RefreshPricesResponse;
 import com.networthtracker.backend.dto.UpdateAssetRequest;
+import com.networthtracker.backend.entity.PriceSource;
 import com.networthtracker.backend.entity.User;
 import com.networthtracker.backend.service.AssetService;
 import jakarta.validation.Valid;
@@ -61,6 +63,17 @@ public class AssetController {
             @Valid @RequestBody UpdateAssetRequest request) {
         User user = (User) authentication.getPrincipal();
         return ResponseEntity.ok(assetService.update(user, id, request));
+    }
+
+    // POST /assets/refresh-prices — price the user's holdings from the feed (200 OK).
+    // a POST because it writes, even with no body. priceSource narrows it to one
+    // holdings page's own; left off, every live-priced holding is refreshed
+    @PostMapping("/refresh-prices")
+    public ResponseEntity<RefreshPricesResponse> refreshPrices(
+            Authentication authentication,
+            @RequestParam(required = false) PriceSource priceSource) {
+        User user = (User) authentication.getPrincipal();
+        return ResponseEntity.ok(assetService.refreshPrices(user, priceSource));
     }
 
     // DELETE /assets/{id} — remove the user's own asset (204 No Content)

@@ -3,9 +3,13 @@ package com.networthtracker.backend.service;
 import com.networthtracker.backend.dto.AssetCategorySummary;
 import com.networthtracker.backend.dto.AssetResponse;
 import com.networthtracker.backend.dto.CreateAssetRequest;
+import com.networthtracker.backend.dto.PriceFailure;
+import com.networthtracker.backend.dto.PriceFailureReason;
+import com.networthtracker.backend.dto.RefreshPricesResponse;
 import com.networthtracker.backend.dto.UpdateAssetRequest;
 import com.networthtracker.backend.entity.Asset;
 import com.networthtracker.backend.entity.AssetCategory;
+import com.networthtracker.backend.entity.PriceSource;
 import com.networthtracker.backend.entity.User;
 import com.networthtracker.backend.repository.AssetCategoryRepository;
 import com.networthtracker.backend.repository.AssetRepository;
@@ -13,9 +17,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 @Service
 public class AssetService {
@@ -23,13 +30,19 @@ public class AssetService {
     private final AssetRepository assetRepository;
     private final AssetCategoryRepository assetCategoryRepository;
     private final CurrencyConverter currencyConverter;
+    private final PriceService priceService;
+    private final CurrencyService currencyService;
 
     public AssetService(AssetRepository assetRepository,
                         AssetCategoryRepository assetCategoryRepository,
-                        CurrencyConverter currencyConverter) {
+                        CurrencyConverter currencyConverter,
+                        PriceService priceService,
+                        CurrencyService currencyService) {
         this.assetRepository = assetRepository;
         this.assetCategoryRepository = assetCategoryRepository;
         this.currencyConverter = currencyConverter;
+        this.priceService = priceService;
+        this.currencyService = currencyService;
     }
 
     /** Every asset the user owns, in card order — ordered by the query, not here. */
@@ -192,6 +205,79 @@ public class AssetService {
             return null;
         }
         return ticker.trim().toUpperCase(Locale.ROOT);
+    }
+
+    /**
+     * Fetch a live price for each of the user's holdings and write it down
+     * (PRD §4.3.7). Shares and Crypto are worth quantity × last price, so until this
+     * has run at least once they are worth nothing at all.
+     *
+     * @param priceSource one source only, for a single holdings page; null for every
+     *                    live-priced holding, as the manage panel's button sends
+     */
+    @Transactional
+    public RefreshPricesResponse refreshPrices(User user, PriceSource priceSource) {
+        List<Asset> holdings = priceSource == null
+                ? assetRepository.findLivePricedByUserOrdered(user)
+                : assetRepository.findByUserAndPriceSourceOrdered(user, priceSource);
+
+        List<String> symbols = new ArrayList<>();
+        for (Asset holding : holdings) {
+            symbols.add(holding.getTickerSymbol());
+        }
+        // one lookup per distinct symbol, however many rows hold it
+        Map<String, PriceResult> quotes = priceService.quotes(symbols);
+
+        List<AssetResponse> assets = new ArrayList<>();
+        List<PriceFailure> failures = new ArrayList<>();
+        for (Asset holding : holdings) {
+            // by the normalised spelling: that is the key quotes() came back with
+            PriceResult result = quotes.get(normaliseTicker(holding.getTickerSymbol()));
+            PriceFailureReason reason = applyQuote(holding, result);
+            if (reason != null) {
+                failures.add(new PriceFailure(holding.getId(), holding.getTickerSymbol(), reason));
+            } else {
+                assetRepository.save(holding);
+            }
+            assets.add(toResponse(holding, user));
+        }
+
+        RefreshPricesResponse response = new RefreshPricesResponse();
+        response.setRefreshedAt(LocalDateTime.now());
+        response.setAssets(assets);
+        response.setFailures(failures);
+        return response;
+    }
+
+    /**
+     * Write one quote onto one holding, or say why it could not be written. A
+     * failure never clears what is already there: the row keeps its last price and
+     * the page shows it with a warning (PRD §4.3.7).
+     *
+     * @return null when the price was written, otherwise the reason it was not
+     */
+    private PriceFailureReason applyQuote(Asset holding, PriceResult result) {
+        if (result instanceof PriceResult.NotFound) {
+            return PriceFailureReason.NOT_FOUND;
+        }
+        if (!(result instanceof PriceResult.Found found)) {
+            // Unavailable, or no entry at all for a symbol we asked about
+            return PriceFailureReason.UNAVAILABLE;
+        }
+        PriceQuote quote = found.quote();
+        if (!currencyService.isSupportedCurrency(quote.currency())) {
+            // storing it would break far more than this row: every later read of the
+            // asset, the holdings page and the portfolio summary all convert through
+            // CurrencyConverter, which throws on a currency with no rate
+            return PriceFailureReason.CURRENCY_UNSUPPORTED;
+        }
+        holding.setLastLivePrice(quote.price());
+        holding.setCurrency(quote.currency());
+        // the quote's own time, not ours: see RefreshPricesResponse. Instant to
+        // LocalDateTime in the server's zone, the same clock every other timestamp
+        // in the schema is written on
+        holding.setLastPriceUpdatedAt(LocalDateTime.ofInstant(quote.asOf(), ZoneId.systemDefault()));
+        return null;
     }
 
     @Transactional

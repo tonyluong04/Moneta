@@ -2,6 +2,9 @@ package com.networthtracker.backend.service;
 
 import com.networthtracker.backend.dto.AssetResponse;
 import com.networthtracker.backend.dto.CreateAssetRequest;
+import com.networthtracker.backend.dto.PriceFailure;
+import com.networthtracker.backend.dto.PriceFailureReason;
+import com.networthtracker.backend.dto.RefreshPricesResponse;
 import com.networthtracker.backend.dto.UpdateAssetRequest;
 import com.networthtracker.backend.entity.Asset;
 import com.networthtracker.backend.entity.AssetCategory;
@@ -19,9 +22,13 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -43,6 +50,7 @@ class AssetServiceTest {
     @Mock private AssetRepository assetRepository;
     @Mock private AssetCategoryRepository assetCategoryRepository;
     @Mock private FxRateRepository fxRateRepository;
+    @Mock private PriceService priceService;
 
     private AssetService service;
     private User user;
@@ -51,11 +59,15 @@ class AssetServiceTest {
     private AssetCategory crypto;
 
     private static final LocalDate RATE_DAY = LocalDate.of(2026, 11, 20);
+    private static final Instant AS_OF = Instant.parse("2026-11-24T21:00:00Z");
+
+    private final Map<String, PriceResult> quotes = new LinkedHashMap<>();
 
     @BeforeEach
     void setUp() {
         service = new AssetService(assetRepository, assetCategoryRepository,
-                new CurrencyConverter(fxRateRepository));
+                new CurrencyConverter(fxRateRepository), priceService,
+                new CurrencyService(List.of("AUD", "USD"), fxRateRepository));
         user = new User();
         user.setPreferredCurrency("AUD");
         cash = category(1, "Cash", null);
@@ -306,7 +318,165 @@ class AssetServiceTest {
                 .hasMessage("Cash is valued by hand, so it takes a value, not a ticker or quantity");
     }
 
+    @Test
+    void aRefreshWritesThePriceTheQuotesCurrencyAndItsAsOfTime() {
+        Asset apple = unpriced(shares, "AAPL", "10");
+        when(assetRepository.findLivePricedByUserOrdered(user)).thenReturn(List.of(apple));
+        quoted("AAPL", "349.08", "USD", AS_OF);
+
+        RefreshPricesResponse response = service.refreshPrices(user, null);
+
+        AssetResponse refreshed = response.getAssets().get(0);
+        assertThat(refreshed.getLastLivePrice()).isEqualByComparingTo("349.08");
+        assertThat(refreshed.getCurrency()).isEqualTo("USD");
+        assertThat(refreshed.getValue()).isEqualByComparingTo("3490.80");
+        assertThat(refreshed.getDisplayValue()).isEqualByComparingTo("5236.20"); // x 1.5
+        assertThat(response.getFailures()).isEmpty();
+
+        // the quote's own time, not the moment we wrote it: a close from weeks ago
+        // still reads as weeks ago (PRD 4.3.4)
+        assertThat(response.getRefreshedAt()).isAfter(LocalDateTime.now().minusMinutes(1));
+        assertThat(refreshed.getLastPriceUpdatedAt())
+                .isEqualTo(LocalDateTime.ofInstant(AS_OF, ZoneId.systemDefault()))
+                .isBefore(response.getRefreshedAt().minusDays(7));
+    }
+
+    @Test
+    void aTickerYahooDoesNotKnowKeepsItsLastPriceAndIsReportedAsNotFound() {
+        Asset typo = holding(shares, "APPL", "10", "349.08", "USD");
+        typo.setId(7);
+        typo.setLastPriceUpdatedAt(LocalDateTime.ofInstant(AS_OF, ZoneId.systemDefault()));
+        when(assetRepository.findLivePricedByUserOrdered(user)).thenReturn(List.of(typo));
+        feedAnswers("APPL", new PriceResult.NotFound("APPL"));
+
+        RefreshPricesResponse response = service.refreshPrices(user, null);
+
+        PriceFailure failure = response.getFailures().get(0);
+        assertThat(failure.getReason()).isEqualTo(PriceFailureReason.NOT_FOUND);
+        assertThat(failure.getAssetId()).isEqualTo(7);
+        assertThat(failure.getTickerSymbol()).isEqualTo("APPL");
+
+        // the row is still in the list, still worth what it was
+        AssetResponse unchanged = response.getAssets().get(0);
+        assertThat(unchanged.getLastLivePrice()).isEqualByComparingTo("349.08");
+        assertThat(unchanged.getLastPriceUpdatedAt())
+                .isEqualTo(LocalDateTime.ofInstant(AS_OF, ZoneId.systemDefault()));
+        verify(assetRepository, never()).save(any());
+    }
+
+    @Test
+    void aQuoteInACurrencyTheFxFeedDoesNotCoverIsRefused() {
+        // HKD is neither a display currency nor in the latest rate set, so converting
+        // it would throw on every later read of this row and of the whole portfolio
+        when(fxRateRepository.findCurrencyCodesOn(RATE_DAY)).thenReturn(List.of("USD", "AUD", "JPY"));
+        Asset tencent = unpriced(shares, "0700.HK", "100");
+        tencent.setId(7);
+        when(assetRepository.findLivePricedByUserOrdered(user)).thenReturn(List.of(tencent));
+        quoted("0700.HK", "612.50", "HKD", AS_OF);
+
+        RefreshPricesResponse response = service.refreshPrices(user, null);
+
+        assertThat(response.getFailures().get(0).getReason())
+                .isEqualTo(PriceFailureReason.CURRENCY_UNSUPPORTED);
+        AssetResponse unchanged = response.getAssets().get(0);
+        assertThat(unchanged.getCurrency()).isEqualTo("AUD"); // still the placeholder
+        assertThat(unchanged.getLastLivePrice()).isNull();
+        assertThat(unchanged.getValue()).isEqualByComparingTo("0");
+        verify(assetRepository, never()).save(any());
+    }
+
+    @Test
+    void aQuoteInAnyCurrencyTheFxFeedCoversIsStored() {
+        when(fxRateRepository.findCurrencyCodesOn(RATE_DAY)).thenReturn(List.of("USD", "AUD", "JPY"));
+        rate("JPY", "150");
+        Asset toyota = unpriced(shares, "7203.T", "100");
+        when(assetRepository.findLivePricedByUserOrdered(user)).thenReturn(List.of(toyota));
+        quoted("7203.T", "3000", "JPY", AS_OF);
+
+        AssetResponse response = service.refreshPrices(user, null).getAssets().get(0);
+
+        assertThat(response.getCurrency()).isEqualTo("JPY");
+        assertThat(response.getValue()).isEqualByComparingTo("300000"); // JPY has no minor unit
+        assertThat(response.getDisplayValue()).isEqualByComparingTo("3000.00"); // x 1.5 / 150
+    }
+
+    @Test
+    void aSourceNarrowsTheRefreshToThatPagesHoldings() {
+        Asset bitcoin = unpriced(crypto, "BTC-USD", "0.5");
+        when(assetRepository.findByUserAndPriceSourceOrdered(user, PriceSource.CRYPTO))
+                .thenReturn(List.of(bitcoin));
+        quoted("BTC-USD", "60000", "USD", AS_OF);
+
+        RefreshPricesResponse response = service.refreshPrices(user, PriceSource.CRYPTO);
+
+        assertThat(response.getAssets()).hasSize(1);
+        assertThat(response.getAssets().get(0).getValue()).isEqualByComparingTo("30000.00");
+        // the Shares page's holdings were never asked for, let alone priced
+        verify(assetRepository, never()).findLivePricedByUserOrdered(any());
+    }
+
+    @Test
+    void twoHoldingsOfTheSameTickerAreBothPricedFromOneLookup() {
+        Asset mine = unpriced(crypto, "BTC-USD", "0.5");
+        Asset cold = unpriced(crypto, "BTC-USD", "1.5");
+        when(assetRepository.findLivePricedByUserOrdered(user)).thenReturn(List.of(mine, cold));
+        quoted("BTC-USD", "60000", "USD", AS_OF);
+
+        RefreshPricesResponse response = service.refreshPrices(user, null);
+
+        assertThat(response.getAssets()).extracting(AssetResponse::getValue)
+                .containsExactly(new BigDecimal("30000.00"), new BigDecimal("90000.00"));
+        // PriceService dedupes and caches by symbol; it is asked once, with both rows'
+        // tickers, rather than once per row
+        verify(priceService).quotes(List.of("BTC-USD", "BTC-USD"));
+    }
+
+    @Test
+    void aRefreshWithNoHoldingsIsAnEmptyRefreshNotAnError() {
+        when(assetRepository.findLivePricedByUserOrdered(user)).thenReturn(List.of());
+        when(priceService.quotes(List.of())).thenReturn(Map.of());
+
+        RefreshPricesResponse response = service.refreshPrices(user, null);
+
+        assertThat(response.getAssets()).isEmpty();
+        assertThat(response.getFailures()).isEmpty();
+        assertThat(response.getRefreshedAt()).isNotNull();
+    }
+
+    @Test
+    void aFeedThatIsDownKeepsTheLastPriceAndIsReportedAsUnavailable() {
+        Asset apple = holding(shares, "AAPL", "10", "349.08", "USD");
+        when(assetRepository.findLivePricedByUserOrdered(user)).thenReturn(List.of(apple));
+        feedAnswers("AAPL", new PriceResult.Unavailable("AAPL"));
+
+        RefreshPricesResponse response = service.refreshPrices(user, null);
+
+        assertThat(response.getFailures().get(0).getReason())
+                .isEqualTo(PriceFailureReason.UNAVAILABLE);
+        assertThat(response.getAssets().get(0).getLastLivePrice()).isEqualByComparingTo("349.08");
+        verify(assetRepository, never()).save(any());
+    }
+
     // ---- helpers ----
+
+    // a holding as 5.2 creates one: ticker and quantity, no price yet, the
+    // preferred currency as a placeholder
+    private Asset unpriced(AssetCategory category, String ticker, String quantity) {
+        Asset asset = holding(category, ticker, quantity, "1", user.getPreferredCurrency());
+        asset.setLastLivePrice(null);
+        return asset;
+    }
+
+    private void quoted(String symbol, String price, String currency, Instant asOf) {
+        feedAnswers(symbol, new PriceResult.Found(
+                new PriceQuote(symbol, new BigDecimal(price), currency, asOf)));
+    }
+
+    // what the feed comes back with for one symbol, found or not
+    private void feedAnswers(String symbol, PriceResult result) {
+        quotes.put(symbol, result);
+        lenient().when(priceService.quotes(any())).thenReturn(quotes);
+    }
 
     // the row under update: findByIdAndUser returns it, and any category the request
     // names resolves

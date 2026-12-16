@@ -6,9 +6,11 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import tools.jackson.databind.exc.InvalidFormatException;
 
 import java.util.Map;
+import java.util.StringJoiner;
 
 // turns exceptions from any controller into the {"error": "..."} shape the frontend reads.
 // without this, a @Valid failure escapes to /error, gets blocked by spring security,
@@ -58,6 +60,34 @@ public class GlobalExceptionHandler {
         }
 
         return ResponseEntity.badRequest().body(Map.of("error", message));
+    }
+
+    /**
+     * A query parameter spring could not bind — the common case is an unknown enum
+     * name, ?priceSource=FOO. Spring's own resolver already answers 400, but its body
+     * goes out as /error's generic JSON with no "error" field, so the frontend reads
+     * it as a bare "Request failed" — the same dead end the body handler above fixes.
+     */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<Map<String, String>> handleUnbindableParameter(
+            MethodArgumentTypeMismatchException ex) {
+        Class<?> requiredType = ex.getRequiredType();
+        String message = "Invalid value for " + ex.getName() + ": " + ex.getValue();
+
+        if (requiredType != null && requiredType.isEnum()) {
+            message = ex.getName() + " must be one of: " + allowed(requiredType);
+        }
+
+        return ResponseEntity.badRequest().body(Map.of("error", message));
+    }
+
+    // every constant of an enum, for a message that says what would have worked
+    private static String allowed(Class<?> enumType) {
+        StringJoiner values = new StringJoiner(", ");
+        for (Object constant : enumType.getEnumConstants()) {
+            values.add(constant.toString());
+        }
+        return values.toString();
     }
 
     // the one place a service's IllegalArgumentException becomes a 400 — no controller has its own handler
