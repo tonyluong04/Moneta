@@ -83,7 +83,8 @@ public class PortfolioService {
                     category.getId(),
                     category.getName(),
                     category.getDescription(),
-                    currencyConverter.round(total, target)));
+                    currencyConverter.round(total, target),
+                    category.getPriceSource()));
         }
         return totals;
     }

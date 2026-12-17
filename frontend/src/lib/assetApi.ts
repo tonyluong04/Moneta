@@ -3,18 +3,28 @@ import type {
   Asset,
   AssetCategory,
   CreateAssetRequest,
+  PriceSource,
   RefreshPricesResponse,
   UpdateAssetRequest,
 } from '@/types/asset';
+
+/** `?priceSource=STOCK`, or nothing at all when the whole portfolio is wanted. */
+function priceSourceQuery(priceSource?: PriceSource): string {
+  return priceSource ? `?priceSource=${priceSource}` : '';
+}
 
 /** GET /api/v1/assets/categories — the 8 seeded categories, in card order. */
 export function fetchAssetCategories(): Promise<AssetCategory[]> {
   return apiFetch<AssetCategory[]>('/api/v1/assets/categories');
 }
 
-/** GET /api/v1/assets — every asset the user owns, ordered by category then name. */
-export function fetchAssets(): Promise<Asset[]> {
-  return apiFetch<Asset[]>('/api/v1/assets');
+/**
+ * GET /api/v1/assets — every asset the user owns, ordered by category then name.
+ * A priceSource narrows it to one holdings page's own holdings; the ordering
+ * each page wants is by value, which it does itself.
+ */
+export function fetchAssets(priceSource?: PriceSource): Promise<Asset[]> {
+  return apiFetch<Asset[]>(`/api/v1/assets${priceSourceQuery(priceSource)}`);
 }
 
 /** POST /api/v1/assets — the backend fills in the user's preferred currency. */
@@ -34,14 +44,15 @@ export function updateAsset(id: number, body: UpdateAssetRequest): Promise<Asset
 }
 
 /**
- * POST /api/v1/assets/refresh-prices — prices every live-priced holding the user
- * owns from the feed. No body, and no `priceSource` filter: the manage panel lists
- * shares and crypto together, so it refreshes both (5.5's pages send their own).
+ * POST /api/v1/assets/refresh-prices — prices the user's live-priced holdings
+ * from the feed. No body. Each holdings page sends its own priceSource so it
+ * refreshes only what it shows; the manage panel lists both and sends none.
  */
-export function refreshPrices(): Promise<RefreshPricesResponse> {
-  return apiFetch<RefreshPricesResponse>('/api/v1/assets/refresh-prices', {
-    method: 'POST',
-  });
+export function refreshPrices(priceSource?: PriceSource): Promise<RefreshPricesResponse> {
+  return apiFetch<RefreshPricesResponse>(
+    `/api/v1/assets/refresh-prices${priceSourceQuery(priceSource)}`,
+    { method: 'POST' },
+  );
 }
 
 /** DELETE /api/v1/assets/{id} — 204, no body. */

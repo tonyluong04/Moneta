@@ -1,3 +1,5 @@
+import type { PriceSource } from '@/types/asset';
+
 /** Mirrors AssetCategoryTotal — one asset category card on the portfolio overview. */
 export interface AssetCategoryTotal {
   categoryId: number;
@@ -5,6 +7,8 @@ export interface AssetCategoryTotal {
   /** The card subtitle, e.g. "Bank accounts, physical cash". Nullable in the schema. */
   description: string | null;
   total: number;
+  /** Set on Shares and Crypto, whose cards link to their holdings pages. */
+  priceSource: PriceSource | null;
 }
 
 /** Mirrors PortfolioSummaryResponse — everything the portfolio overview draws. */

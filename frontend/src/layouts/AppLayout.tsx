@@ -34,21 +34,20 @@ export default function AppLayout() {
           </Link>
 
           <nav className="flex items-center gap-1">
-            <NavLink to={paths.portfolio} className={navLinkClass}>
+            {/* `end`, or the holdings pages under /portfolio would light this too */}
+            <NavLink to={paths.portfolio} end className={navLinkClass}>
               Portfolio
             </NavLink>
             {/* not `end`, so it stays active on /budget/dashboard too */}
             <NavLink to={paths.budget()} className={navLinkClass}>
               Budget
             </NavLink>
-            {/* placeholder until Phase 5 brings live prices */}
-            <span
-              className="px-3 py-2 text-sm font-medium text-gray-300 cursor-not-allowed"
-              title="Coming in Phase 5"
-              aria-disabled="true"
-            >
-              Stocks
-            </span>
+            <NavLink to={paths.shares} className={navLinkClass}>
+              Shares
+            </NavLink>
+            <NavLink to={paths.crypto} className={navLinkClass}>
+              Crypto
+            </NavLink>
           </nav>
 
           <div className="ml-auto flex items-center gap-3">

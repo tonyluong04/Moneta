@@ -160,7 +160,7 @@ class AssetServiceTest {
         Asset bitcoin = holding(crypto, "BTC-USD", "0.123456789", "60371.8912345678", "USD");
         when(assetRepository.findByUserOrdered(user)).thenReturn(List.of(bitcoin));
 
-        AssetResponse response = service.findAll(user).get(0);
+        AssetResponse response = service.findAll(user, null).get(0);
 
         assertThat(response.getValue()).isEqualTo(new BigDecimal("7453.32"));
         assertThat(response.getDisplayValue()).isEqualTo(new BigDecimal("11179.98")); // × 1.5, rounded once
@@ -275,7 +275,7 @@ class AssetServiceTest {
         apple.setLastLivePrice(null);
         when(assetRepository.findByUserOrdered(user)).thenReturn(List.of(apple));
 
-        AssetResponse response = service.findAll(user).get(0);
+        AssetResponse response = service.findAll(user, null).get(0);
 
         assertThat(response.getValue()).isEqualByComparingTo("0");
         assertThat(response.getDisplayValue()).isEqualByComparingTo("0");
@@ -455,6 +455,29 @@ class AssetServiceTest {
                 .isEqualTo(PriceFailureReason.UNAVAILABLE);
         assertThat(response.getAssets().get(0).getLastLivePrice()).isEqualByComparingTo("349.08");
         verify(assetRepository, never()).save(any());
+    }
+
+    @Test
+    void aPriceSourceNarrowsTheListToThatPagesHoldings() {
+        Asset apple = holding(shares, "AAPL", "10", "349.08", "USD");
+        when(assetRepository.findByUserAndPriceSourceOrdered(user, PriceSource.STOCK))
+                .thenReturn(List.of(apple));
+
+        List<AssetResponse> responses = service.findAll(user, PriceSource.STOCK);
+
+        assertThat(responses).hasSize(1);
+        assertThat(responses.get(0).getTickerSymbol()).isEqualTo("AAPL");
+        verify(assetRepository, never()).findByUserOrdered(user);
+    }
+
+    @Test
+    void noPriceSourceListsEveryAssetWhicheverWayItIsValued() {
+        when(assetRepository.findByUserOrdered(user)).thenReturn(
+                List.of(manual(cash, "100.00", "AUD"), holding(shares, "AAPL", "10", "349.08", "USD")));
+
+        List<AssetResponse> responses = service.findAll(user, null);
+
+        assertThat(responses).extracting(AssetResponse::getName).containsExactly("Savings", "AAPL");
     }
 
     // ---- helpers ----

@@ -13,6 +13,13 @@ export const paths = {
   register: '/register',
   portfolio: '/portfolio',
 
+  /** The two holdings pages, one per live-priced category (PRD §4.3.4). */
+  shares: '/portfolio/shares',
+  crypto: '/portfolio/crypto',
+
+  /** The overview, scrolled to the panel that adds and edits assets. */
+  manageAssets: '/portfolio#manage',
+
   /** The budget table, optionally pinned to a month. */
   budget: (month?: Date) => (month ? `/budget?month=${toMonthSlug(month)}` : '/budget'),
 

@@ -7,6 +7,7 @@ import com.networthtracker.backend.entity.AssetCategory;
 import com.networthtracker.backend.entity.FxRate;
 import com.networthtracker.backend.entity.FxRateId;
 import com.networthtracker.backend.entity.Liability;
+import com.networthtracker.backend.entity.PriceSource;
 import com.networthtracker.backend.entity.User;
 import com.networthtracker.backend.repository.AssetCategoryRepository;
 import com.networthtracker.backend.repository.AssetRepository;
@@ -109,6 +110,17 @@ class PortfolioServiceTest {
         assertThat(summary.getTotalAssets()).isEqualTo(new BigDecimal("1501"));
     }
 
+    @Test
+    void aCardCarriesItsPriceSourceSoTheOverviewCanLinkWithoutGuessingByName() {
+        shares.setPriceSource(PriceSource.STOCK);
+        asset(cash, "1000.00", "AUD");
+
+        PortfolioSummaryResponse summary = service.buildSummary(user);
+
+        assertThat(priceSourceOf(summary, "Shares")).isEqualTo(PriceSource.STOCK);
+        assertThat(priceSourceOf(summary, "Cash")).isNull();
+    }
+
     private void rate(String code, String unitsPerUsd) {
         lenient().when(fxRateRepository.findById(new FxRateId(code, RATE_DAY)))
                 .thenReturn(Optional.of(new FxRate(new FxRateId(code, RATE_DAY), new BigDecimal(unitsPerUsd))));
@@ -134,6 +146,14 @@ class PortfolioServiceTest {
         liability.setBalance(new BigDecimal(balance));
         liability.setCurrency(currency);
         liabilities.add(liability);
+    }
+
+    private static PriceSource priceSourceOf(PortfolioSummaryResponse summary, String name) {
+        return summary.getAssetCategories().stream()
+                .filter(total -> total.getName().equals(name))
+                .findFirst()
+                .orElseThrow()
+                .getPriceSource();
     }
 
     private static BigDecimal categoryTotal(PortfolioSummaryResponse summary, String name) {

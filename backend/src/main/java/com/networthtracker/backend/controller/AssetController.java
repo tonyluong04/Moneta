@@ -26,11 +26,15 @@ public class AssetController {
         this.assetService = assetService;
     }
 
-    // GET /assets — every asset the signed-in user owns, in card order (200 OK)
+    // GET /assets — every asset the signed-in user owns, in card order (200 OK).
+    // priceSource narrows it to one holdings page's own holdings; left off, the
+    // whole portfolio, as the manage panel and the overview want it
     @GetMapping
-    public ResponseEntity<List<AssetResponse>> getAssets(Authentication authentication) {
+    public ResponseEntity<List<AssetResponse>> getAssets(
+            Authentication authentication,
+            @RequestParam(required = false) PriceSource priceSource) {
         User user = (User) authentication.getPrincipal();
-        return ResponseEntity.ok(assetService.findAll(user));
+        return ResponseEntity.ok(assetService.findAll(user, priceSource));
     }
 
     // categories live in AssetCategoryController, at /assets/categories — separate,

@@ -14,12 +14,12 @@ import {
 } from '@/components/ui/select';
 import DeleteConfirmDialog from '@/components/portfolio/manage/DeleteConfirmDialog';
 import ManageRow from '@/components/portfolio/manage/ManageRow';
+import { useRefreshPrices } from '@/hooks/useRefreshPrices';
 import {
   createAsset,
   deleteAsset,
   fetchAssetCategories,
   fetchAssets,
-  refreshPrices,
   updateAsset,
 } from '@/lib/assetApi';
 import { formatCurrency } from '@/lib/format';
@@ -27,7 +27,6 @@ import {
   formatPricedAt,
   formatQuantity,
   isLivePriced,
-  PRICE_FAILURE_MESSAGE,
   PRICE_SOURCE_CONFIG,
 } from '@/lib/pricing';
 import { cn } from '@/lib/utils';
@@ -103,8 +102,10 @@ export default function AssetManager({ currency, onChanged }: AssetManagerProps)
   const [editing, setEditing] = useState<Asset | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Asset | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
+
+  // no priceSource: this panel lists shares and crypto together, so it refreshes both
+  const { refreshing, refresh: refreshLivePrices } = useRefreshPrices(() => refresh());
 
   const {
     register,
@@ -255,42 +256,6 @@ export default function AssetManager({ currency, onChanged }: AssetManagerProps)
     }
   }
 
-  /**
-   * Prices every share and crypto holding the user owns (5.3). The response's
-   * `assets` covers only the live-priced rows, so the list is refetched whole
-   * rather than patched from it, which also refreshes the hero and the cards.
-   */
-  async function onRefreshPrices() {
-    setRefreshing(true);
-    try {
-      const { assets: covered, failures } = await refreshPrices();
-      await refresh();
-
-      const priced = covered.length - failures.length;
-      if (failures.length === 0) {
-        toast.success(`Priced ${priced} ${priced === 1 ? 'holding' : 'holdings'}`);
-      } else {
-        // name every holding that missed out, and why: an unknown ticker is the
-        // user's own typo to fix, the other reasons are ours
-        toast.warning(`Priced ${priced} of ${covered.length} holdings`, {
-          description: (
-            <ul>
-              {failures.map((failure) => (
-                <li key={failure.assetId}>
-                  {failure.tickerSymbol}: {PRICE_FAILURE_MESSAGE[failure.reason]}
-                </li>
-              ))}
-            </ul>
-          ),
-        });
-      }
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not refresh prices');
-    } finally {
-      setRefreshing(false);
-    }
-  }
-
   async function confirmDelete() {
     if (!pendingDelete) return;
     setDeleting(true);
@@ -432,7 +397,7 @@ export default function AssetManager({ currency, onChanged }: AssetManagerProps)
             type="button"
             variant="outline"
             size="sm"
-            onClick={onRefreshPrices}
+            onClick={refreshLivePrices}
             disabled={refreshing}
           >
             <RefreshCw className={cn(refreshing && 'animate-spin')} />

@@ -42,6 +42,15 @@ export const router = createBrowserRouter([
             element: <AppLayout />,
             children: [
               { path: 'portfolio', lazy: page(() => import('@/pages/portfolio/PortfolioPage')) },
+              // two routes, one HoldingsPage: each module fixes its price source
+              {
+                path: 'portfolio/shares',
+                lazy: page(() => import('@/pages/portfolio/SharesPage')),
+              },
+              {
+                path: 'portfolio/crypto',
+                lazy: page(() => import('@/pages/portfolio/CryptoPage')),
+              },
               { path: 'budget', lazy: page(() => import('@/pages/budget/BudgetPage')) },
               {
                 path: 'budget/dashboard',

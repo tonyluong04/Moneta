@@ -45,10 +45,18 @@ public class AssetService {
         this.currencyService = currencyService;
     }
 
-    /** Every asset the user owns, in card order — ordered by the query, not here. */
-    public List<AssetResponse> findAll(User user) {
+    /**
+     * Every asset the user owns, in card order — ordered by the query, not here.
+     * A priceSource narrows it to one holdings page's own (PRD §4.3.4); null is
+     * the whole portfolio, the same shape of argument as refreshPrices takes.
+     */
+    public List<AssetResponse> findAll(User user, PriceSource priceSource) {
+        List<Asset> assets = priceSource == null
+                ? assetRepository.findByUserOrdered(user)
+                : assetRepository.findByUserAndPriceSourceOrdered(user, priceSource);
+
         List<AssetResponse> responses = new ArrayList<>();
-        for (Asset asset : assetRepository.findByUserOrdered(user)) {
+        for (Asset asset : assets) {
             responses.add(toResponse(asset, user));
         }
         return responses;

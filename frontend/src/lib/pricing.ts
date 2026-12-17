@@ -1,3 +1,5 @@
+import { formatCurrency } from '@/lib/format';
+import { paths } from '@/routes/paths';
 import type { AssetCategorySummary, PriceFailureReason, PriceSource } from '@/types/asset';
 
 /**
@@ -10,6 +12,19 @@ interface PriceSourceConfig {
   quantityLabel: string;
   tickerPlaceholder: string;
   quantityPlaceholder: string;
+  /** The holdings page's own heading. */
+  pageTitle: string;
+  /** Where that page lives, for the nav and the overview's card. */
+  holdingsPath: string;
+  /** PRD §4.3.4: a share has a ticker, a crypto holding has a pair. */
+  symbolHeader: string;
+  quantityHeader: string;
+  emptyState: string;
+  /**
+   * Shares are grouped by the exchange their ticker names; a crypto pair trades
+   * on no single exchange, so that page is one list.
+   */
+  groupByExchange: boolean;
 }
 
 export const PRICE_SOURCE_CONFIG: Record<PriceSource, PriceSourceConfig> = {
@@ -17,13 +32,54 @@ export const PRICE_SOURCE_CONFIG: Record<PriceSource, PriceSourceConfig> = {
     quantityLabel: 'Number of Shares',
     tickerPlaceholder: 'E.g., CBA.AX, AAPL',
     quantityPlaceholder: 'E.g., 100',
+    pageTitle: 'Shares',
+    holdingsPath: paths.shares,
+    symbolHeader: 'Symbol / Name',
+    quantityHeader: 'Shares',
+    emptyState: 'No shares added yet. Add your first holding to start tracking.',
+    groupByExchange: true,
   },
   CRYPTO: {
     quantityLabel: 'Quantity',
     tickerPlaceholder: 'E.g., BTC-USD, ETH-AUD',
     quantityPlaceholder: 'E.g., 0.5',
+    pageTitle: 'Crypto',
+    holdingsPath: paths.crypto,
+    symbolHeader: 'Pair / Name',
+    quantityHeader: 'Quantity',
+    emptyState: 'No crypto added yet. Add your first holding to start tracking.',
+    groupByExchange: false,
   },
 };
+
+/**
+ * The exchanges worth a name, by the suffix Yahoo puts on the ticker. Only the
+ * ones a holder here is likely to meet: anything else shows its own suffix
+ * rather than disappearing into an "Other" bucket, and a bare ticker is US
+ * (PRD §4.3.4).
+ */
+const TICKER_SUFFIX_EXCHANGE: Record<string, string> = {
+  AX: 'ASX',
+  NZ: 'NZX',
+  L: 'LSE',
+  T: 'TSE',
+  HK: 'HKEX',
+  TO: 'TSX',
+  DE: 'XETRA',
+};
+
+/**
+ * Which exchange a share trades on, read off its ticker. The exchange is not
+ * stored anywhere — it is a presentation concern derived from the suffix, which
+ * is why grouping happens here and not in a query.
+ */
+export function exchangeOf(tickerSymbol: string): string {
+  const dot = tickerSymbol.lastIndexOf('.');
+  if (dot === -1) return 'US';
+
+  const suffix = tickerSymbol.slice(dot + 1).toUpperCase();
+  return TICKER_SUFFIX_EXCHANGE[suffix] ?? suffix;
+}
 
 /**
  * Ticker + quantity, priced by the feed, rather than a value typed in — the
@@ -54,6 +110,22 @@ export const PRICE_FAILURE_MESSAGE: Record<PriceFailureReason, string> = {
 export function formatQuantity(quantity: number): string {
   if (Number.isInteger(quantity)) return String(quantity);
   return quantity.toFixed(10).replace(/0+$/, '').replace(/\.$/, '');
+}
+
+/**
+ * A unit price in the currency it is quoted in. Below one unit it is shown to
+ * four significant figures rather than the currency's minor unit, because a
+ * coin can trade far under a cent — SHIB-USD at 0.00002 would otherwise print
+ * US$0.00 (PRD §4.3.4 wants the price the exchange shows).
+ */
+export function formatUnitPrice(price: number, currency: string): string {
+  if (price >= 1) return formatCurrency(price, currency);
+
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency,
+    maximumSignificantDigits: 4,
+  }).format(price);
 }
 
 /**
