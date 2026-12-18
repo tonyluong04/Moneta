@@ -20,7 +20,7 @@ export default function ManagePanel({ currency, onChanged }: ManagePanelProps) {
   const [tab, setTab] = useState('assets');
 
   return (
-    <Card id="manage" className="border-gray-200 p-5 shadow-sm">
+    <Card className="border-gray-200 p-5 shadow-sm">
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="grid w-full grid-cols-2">
           <TabsTrigger value="assets">Manage Assets</TabsTrigger>

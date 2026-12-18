@@ -11,7 +11,6 @@
  * so the hero and rings follow along. Only the first load shows "Loading…".
  */
 import { useCallback, useEffect, useState } from 'react';
-import { useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
 import NetWorthHero from '@/components/portfolio/NetWorthHero';
 import CategoryCard from '@/components/portfolio/CategoryCard';
@@ -20,7 +19,6 @@ import { fetchPortfolioSummary } from '@/lib/portfolioApi';
 import type { PortfolioSummary } from '@/types/portfolio';
 
 export default function PortfolioPage() {
-  const { hash } = useLocation();
   const [summary, setSummary] = useState<PortfolioSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [reloadKey, setReloadKey] = useState(0);
@@ -47,15 +45,6 @@ export default function PortfolioPage() {
       cancelled = true;
     };
   }, [reloadKey]);
-
-  /**
-   * #manage, from a holdings page's Add holding button: the browser cannot do
-   * this itself, because the panel does not exist until the summary has loaded.
-   */
-  useEffect(() => {
-    if (loading || hash !== '#manage') return;
-    document.getElementById('manage')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }, [loading, hash]);
 
   if (loading) {
     return (

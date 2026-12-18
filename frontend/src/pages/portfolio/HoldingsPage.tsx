@@ -1,21 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { Plus, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import HoldingDrawer, { ADD_NEW } from '@/components/portfolio/holdings/HoldingDrawer';
 import { useRefreshPrices } from '@/hooks/useRefreshPrices';
-import { fetchAssets } from '@/lib/assetApi';
+import { fetchAssetCategories, fetchAssets } from '@/lib/assetApi';
 import { formatCurrency } from '@/lib/format';
 import {
   exchangeOf,
   formatPricedAt,
   formatQuantity,
   formatUnitPrice,
+  isUnpriced,
   PRICE_SOURCE_CONFIG,
 } from '@/lib/pricing';
 import { cn } from '@/lib/utils';
-import { paths } from '@/routes/paths';
-import type { Asset, PriceSource } from '@/types/asset';
+import type { Asset, AssetCategory, PriceSource } from '@/types/asset';
 
 /** The four columns of PRD §4.3.4, shared by the head, the group rows and the holdings. */
 const GRID = 'grid grid-cols-[minmax(0,1fr)_5rem_9rem_10rem] gap-4';
@@ -84,8 +84,9 @@ interface HoldingsPageProps {
  * it matches what the broker or exchange shows. Percentages are of this page's
  * own total, not of all assets — the overview's rings already do that.
  *
- * Clicking a row opens an edit drawer in 5.6; until then Add holding goes to the
- * manage panel, which adds shares and crypto properly as of 5.4.
+ * Clicking a row opens the drawer on it; Add holding opens the same drawer empty.
+ * Moving a holding to another category stays the manage panel's job, because each
+ * page shows one category and the drawer's is fixed.
  */
 export default function HoldingsPage({ priceSource }: HoldingsPageProps) {
   const config = PRICE_SOURCE_CONFIG[priceSource];
@@ -93,6 +94,12 @@ export default function HoldingsPage({ priceSource }: HoldingsPageProps) {
   // things, and must not both read as "you own nothing" (as PortfolioPage has it)
   const [holdings, setHoldings] = useState<Asset[] | null>(null);
   const [loading, setLoading] = useState(true);
+  // the page's own category, for what the drawer adds. Found by price_source, so
+  // a renamed category still works; derived from the rows it could not be, since
+  // Add holding matters most when there are none
+  const [category, setCategory] = useState<AssetCategory | null>(null);
+  /** Which row the drawer is open on, ADD_NEW for a blank one, null for closed. */
+  const [editing, setEditing] = useState<Asset | typeof ADD_NEW | null>(null);
 
   /** The page's own rows, or null when the fetch failed — the toast said why. */
   const fetchHoldings = useCallback(async () => {
@@ -117,9 +124,21 @@ export default function HoldingsPage({ priceSource }: HoldingsPageProps) {
     let cancelled = false;
 
     async function loadFirst() {
-      const rows = await fetchHoldings();
+      const [rows, categories] = await Promise.all([
+        fetchHoldings(),
+        fetchAssetCategories().catch((error: unknown) => {
+          // without it there is nothing to add a holding to, so say so rather
+          // than quietly dropping Add holding and the drawer
+          toast.error(
+            error instanceof Error ? error.message : 'Could not load your asset categories',
+          );
+          return null;
+        }),
+      ]);
       if (cancelled) return;
       if (rows) setHoldings(rows);
+      // in display order, so the first match is the page's own
+      setCategory(categories?.find((one) => one.priceSource === priceSource) ?? null);
       setLoading(false);
     }
 
@@ -127,9 +146,26 @@ export default function HoldingsPage({ priceSource }: HoldingsPageProps) {
     return () => {
       cancelled = true;
     };
-  }, [fetchHoldings]);
+  }, [fetchHoldings, priceSource]);
 
   const { refreshing, refresh } = useRefreshPrices(reload, priceSource);
+
+  /**
+   * A saved row with no price is worth nothing until the feed answers, which
+   * reads like the save failed. Adding a holding, or pointing one at a new
+   * ticker, lands exactly there — so price it rather than leave the user to.
+   *
+   * Only when the ticker is new, though: renaming a holding whose ticker the
+   * feed cannot price would otherwise refresh, and repeat the same failure
+   * toast, on every edit.
+   */
+  async function onSaved(saved: Asset | null, replaced: Asset | null) {
+    if (saved !== null && isUnpriced(saved) && saved.tickerSymbol !== replaced?.tickerSymbol) {
+      await refresh();
+      return;
+    }
+    await reload();
+  }
 
   const rows = holdings ?? [];
   const groups = groupHoldings(rows, config.groupByExchange);
@@ -138,14 +174,10 @@ export default function HoldingsPage({ priceSource }: HoldingsPageProps) {
   // the zero guard sits beside the percentage, per the consistency rules
   const percentOfPage = (value: number) => (total > 0 ? (value / total) * 100 : 0);
 
-  // 5.6 opens the edit drawer from here; until then the manage panel is where a
-  // holding gets added, and the hash takes the user to it rather than to the hero
   const addHolding = (
-    <Button size="sm" asChild>
-      <Link to={paths.manageAssets}>
-        <Plus />
-        Add holding
-      </Link>
+    <Button size="sm" onClick={() => setEditing(ADD_NEW)} disabled={category === null}>
+      <Plus />
+      Add holding
     </Button>
   );
 
@@ -217,61 +249,83 @@ export default function HoldingsPage({ priceSource }: HoldingsPageProps) {
               )}
 
               {group.holdings.map((holding) => (
-                <div
+                <button
                   key={holding.id}
-                  className={cn(GRID, 'items-start border-t border-gray-100 px-6 py-3')}
+                  type="button"
+                  onClick={() => setEditing(holding)}
+                  // nothing to open the drawer on if the category never loaded
+                  disabled={category === null}
+                  className={cn(
+                    GRID,
+                    'w-full items-start border-t border-gray-100 px-6 py-3 text-left',
+                    'hover:bg-gray-50 focus-visible:bg-gray-50 focus-visible:outline-none',
+                  )}
                 >
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-gray-900">
+                  {/* the row's own figures are its accessible name — an aria-label
+                      would replace them, and they appear nowhere else */}
+                  <span className="sr-only">Edit</span>
+
+                  <span className="block min-w-0">
+                    <span className="block truncate text-sm font-semibold text-gray-900">
                       {holding.tickerSymbol}
-                    </p>
-                    <p className="truncate text-xs text-gray-500">{holding.name}</p>
-                  </div>
+                    </span>
+                    <span className="block truncate text-xs text-gray-500">{holding.name}</span>
+                  </span>
 
-                  <p className="text-sm text-gray-900 tabular-nums">
+                  <span className="block text-sm text-gray-900 tabular-nums">
                     {formatQuantity(holding.quantity ?? 0)}
-                  </p>
+                  </span>
 
-                  <div className="tabular-nums">
-                    {holding.lastLivePrice === null ? (
-                      <p className="text-sm text-gray-400 italic">Not priced yet</p>
+                  <span className="block tabular-nums">
+                    {isUnpriced(holding) ? (
+                      <span className="block text-sm text-gray-400 italic">Not priced yet</span>
                     ) : (
                       <>
-                        <p className="text-sm text-gray-900">
-                          {formatUnitPrice(holding.lastLivePrice, holding.currency)}
-                        </p>
+                        <span className="block text-sm text-gray-900">
+                          {formatUnitPrice(holding.lastLivePrice ?? 0, holding.currency)}
+                        </span>
                         {holding.lastPriceUpdatedAt && (
-                          <p className="text-xs text-gray-500">
+                          <span className="block text-xs text-gray-500">
                             {formatPricedAt(holding.lastPriceUpdatedAt)}
-                          </p>
+                          </span>
                         )}
                       </>
                     )}
-                  </div>
+                  </span>
 
-                  <div className="text-right tabular-nums">
-                    {holding.lastLivePrice === null ? (
+                  <span className="block text-right tabular-nums">
+                    {isUnpriced(holding) ? (
                       // worth a true 0 until it has a price, and the price cell
                       // has already said so — "A$0.00 · 0.0%" would just mislead
-                      <p className="text-sm text-gray-400">—</p>
+                      <span className="block text-sm text-gray-400">—</span>
                     ) : (
                       <>
-                        <p className="text-sm font-medium text-gray-900">
+                        <span className="block text-sm font-medium text-gray-900">
                           {formatCurrency(holding.displayValue, holding.displayCurrency)}
-                        </p>
-                        <p className="text-xs text-gray-500">
+                        </span>
+                        <span className="block text-xs text-gray-500">
                           {holding.currency !== holding.displayCurrency &&
                             `${formatCurrency(holding.value, holding.currency)} · `}
                           {percentOfPage(holding.displayValue).toFixed(1)}%
-                        </p>
+                        </span>
                       </>
                     )}
-                  </div>
-                </div>
+                  </span>
+                </button>
               ))}
             </div>
           ))}
         </div>
+      )}
+
+      {category && (
+        <HoldingDrawer
+          holding={editing}
+          category={category}
+          priceSource={priceSource}
+          onClose={() => setEditing(null)}
+          onSaved={onSaved}
+        />
       )}
     </div>
   );

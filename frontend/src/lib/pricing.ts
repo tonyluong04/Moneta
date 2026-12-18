@@ -1,6 +1,12 @@
 import { formatCurrency } from '@/lib/format';
 import { paths } from '@/routes/paths';
-import type { AssetCategorySummary, PriceFailureReason, PriceSource } from '@/types/asset';
+import type {
+  Asset,
+  AssetCategorySummary,
+  LivePricedAssetRequest,
+  PriceFailureReason,
+  PriceSource,
+} from '@/types/asset';
 
 /**
  * How a live-priced category reads in the UI. Everything that differs between
@@ -91,6 +97,16 @@ export function isLivePriced(category: AssetCategorySummary | undefined): boolea
 }
 
 /**
+ * Live-priced and never priced. Its value is a true 0 — there is no price to
+ * multiply the quantity by yet — so neither the figure nor a position% means
+ * anything, and both are shown as "not yet" instead. A price that exists but is
+ * out of date is a different thing, and 5.7's.
+ */
+export function isUnpriced(asset: Asset): boolean {
+  return isLivePriced(asset.category) && asset.lastLivePrice === null;
+}
+
+/**
  * Why a holding came back unpriced, in words, to finish the sentence
  * "AAPL: ...". Each reason says whose problem it is: the first is the user's
  * typo to fix, the other two are ours and worth retrying later.
@@ -110,6 +126,30 @@ export const PRICE_FAILURE_MESSAGE: Record<PriceFailureReason, string> = {
 export function formatQuantity(quantity: number): string {
   if (Number.isInteger(quantity)) return String(quantity);
   return quantity.toFixed(10).replace(/0+$/, '').replace(/\.$/, '');
+}
+
+/**
+ * What the API is sent for a live-priced holding, from either form that collects
+ * one — the manage panel's and the holdings drawer's. The ticker is stored
+ * trimmed and upper-cased either way; doing it here means the row reads back as
+ * what was typed. No value and no currency: the feed sets both (PRD §4.3.3).
+ */
+export interface LivePricedFormValues {
+  name: string;
+  tickerSymbol: string;
+  quantity: string;
+}
+
+export function livePricedBody(
+  categoryId: number,
+  values: LivePricedFormValues,
+): LivePricedAssetRequest {
+  return {
+    name: values.name.trim(),
+    categoryId,
+    tickerSymbol: values.tickerSymbol.trim().toUpperCase(),
+    quantity: Number(values.quantity.trim()),
+  };
 }
 
 /**

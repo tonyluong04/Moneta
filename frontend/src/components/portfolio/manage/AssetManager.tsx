@@ -27,6 +27,8 @@ import {
   formatPricedAt,
   formatQuantity,
   isLivePriced,
+  isUnpriced,
+  livePricedBody,
   PRICE_SOURCE_CONFIG,
 } from '@/lib/pricing';
 import { cn } from '@/lib/utils';
@@ -71,15 +73,6 @@ function describeHolding(asset: Asset): string {
   return asset.lastPriceUpdatedAt === null
     ? held
     : `${held} · priced ${formatPricedAt(asset.lastPriceUpdatedAt)}`;
-}
-
-/**
- * Live-priced and never priced. Its value is a true 0 — there is no price to
- * multiply the quantity by yet — but "A$0.00" reads as a bug, so say so instead.
- * A price that exists but is out of date is a different thing, and 5.7's.
- */
-function isUnpriced(asset: Asset): boolean {
-  return isLivePriced(asset.category) && asset.lastLivePrice === null;
 }
 
 interface AssetManagerProps {
@@ -224,14 +217,7 @@ export default function AssetManager({ currency, onChanged }: AssetManagerProps)
     // the category picks the shape: the backend refuses a value on a live-priced
     // row and a ticker on a manual one, so never send both
     const body: CreateAssetRequest = isLivePriced(category)
-      ? {
-          name: values.name.trim(),
-          categoryId: category.id,
-          // stored upper-cased either way; doing it here means the row reads back
-          // as what was sent
-          tickerSymbol: values.tickerSymbol.trim().toUpperCase(),
-          quantity: Number(values.quantity.trim()),
-        }
+      ? livePricedBody(category.id, values)
       : {
           name: values.name.trim(),
           categoryId: category.id,
