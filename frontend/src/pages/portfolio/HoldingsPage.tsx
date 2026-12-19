@@ -3,6 +3,7 @@ import { Plus, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import HoldingDrawer, { ADD_NEW } from '@/components/portfolio/holdings/HoldingDrawer';
+import HoldingPrice from '@/components/portfolio/holdings/HoldingPrice';
 import { useRefreshPrices } from '@/hooks/useRefreshPrices';
 import { fetchAssetCategories, fetchAssets } from '@/lib/assetApi';
 import { formatCurrency } from '@/lib/format';
@@ -10,7 +11,6 @@ import {
   exchangeOf,
   formatPricedAt,
   formatQuantity,
-  formatUnitPrice,
   isUnpriced,
   PRICE_SOURCE_CONFIG,
 } from '@/lib/pricing';
@@ -148,7 +148,11 @@ export default function HoldingsPage({ priceSource }: HoldingsPageProps) {
     };
   }, [fetchHoldings, priceSource]);
 
-  const { refreshing, refresh } = useRefreshPrices(reload, priceSource);
+  const { refreshing, refresh, failures } = useRefreshPrices(reload, priceSource);
+
+  // what the last refresh could not price, by row (PRD §4.3.7). Empty after a
+  // reload — nothing persists a failure — which is what staleness is for
+  const failureOf = new Map(failures.map((failure) => [failure.assetId, failure]));
 
   /**
    * A saved row with no price is worth nothing until the feed answers, which
@@ -277,20 +281,11 @@ export default function HoldingsPage({ priceSource }: HoldingsPageProps) {
                   </span>
 
                   <span className="block tabular-nums">
-                    {isUnpriced(holding) ? (
-                      <span className="block text-sm text-gray-400 italic">Not priced yet</span>
-                    ) : (
-                      <>
-                        <span className="block text-sm text-gray-900">
-                          {formatUnitPrice(holding.lastLivePrice ?? 0, holding.currency)}
-                        </span>
-                        {holding.lastPriceUpdatedAt && (
-                          <span className="block text-xs text-gray-500">
-                            {formatPricedAt(holding.lastPriceUpdatedAt)}
-                          </span>
-                        )}
-                      </>
-                    )}
+                    <HoldingPrice
+                      holding={holding}
+                      failure={failureOf.get(holding.id)}
+                      freshestOnPage={pricedAt}
+                    />
                   </span>
 
                   <span className="block text-right tabular-nums">

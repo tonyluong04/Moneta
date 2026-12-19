@@ -31,6 +31,17 @@ interface PriceSourceConfig {
    * on no single exchange, so that page is one list.
    */
   groupByExchange: boolean;
+  /**
+   * How long a price may go unrefreshed before the row warns that it is only the
+   * last known one (PRD §4.3.7). The two differ sharply and a single number
+   * would be wrong for both: a Friday close is legitimately days old by Monday
+   * morning with nothing at all wrong — five days, since Good Friday and
+   * Christmas close the market on a Monday or a Tuesday too — while crypto
+   * trades straight through the weekend, where a price that old means no refresh
+   * has landed. Too tight and the warning cries wolf until it is ignored, which
+   * is worse than not having one.
+   */
+  staleAfterHours: number;
 }
 
 export const PRICE_SOURCE_CONFIG: Record<PriceSource, PriceSourceConfig> = {
@@ -44,6 +55,7 @@ export const PRICE_SOURCE_CONFIG: Record<PriceSource, PriceSourceConfig> = {
     quantityHeader: 'Shares',
     emptyState: 'No shares added yet. Add your first holding to start tracking.',
     groupByExchange: true,
+    staleAfterHours: 120,
   },
   CRYPTO: {
     quantityLabel: 'Quantity',
@@ -55,6 +67,7 @@ export const PRICE_SOURCE_CONFIG: Record<PriceSource, PriceSourceConfig> = {
     quantityHeader: 'Quantity',
     emptyState: 'No crypto added yet. Add your first holding to start tracking.',
     groupByExchange: false,
+    staleAfterHours: 6,
   },
 };
 
@@ -105,6 +118,66 @@ export function isLivePriced(category: AssetCategorySummary | undefined): boolea
 export function isUnpriced(asset: Asset): boolean {
   return isLivePriced(asset.category) && asset.lastLivePrice === null;
 }
+
+/**
+ * The widest the browser's clock and the server's can disagree by: UTC-12 to
+ * UTC+14. `lastPriceUpdatedAt` is a zoneless LocalDateTime in the server's zone
+ * (5.3), so a browser elsewhere parses every quote as its own wall clock and
+ * reads an age wrong by the whole offset between them. Nothing in the payload
+ * says which zone it was, so the only safe move against the browser's clock is
+ * to allow for the worst case.
+ */
+const ZONE_SLACK_MS = 26 * 60 * 60 * 1000;
+
+/**
+ * Priced once, but not lately. 5.3 stores only the quote's own time, so a failure
+ * does not survive a reload — the age of the price is the one signal a freshly
+ * loaded page still has, and it is why this exists alongside the refresh's own
+ * `failures`. A holding that has never been priced is not stale, it is
+ * `isUnpriced`: there is no last known price to be old.
+ *
+ * `freshestOnPage` is the newest `lastPriceUpdatedAt` among the rows shown, and
+ * it is the measure that matters: see below.
+ */
+export function isStale(asset: Asset, freshestOnPage: string | null): boolean {
+  const priceSource = asset.category.priceSource;
+  if (priceSource === null || asset.lastPriceUpdatedAt === null) return false;
+
+  const windowMs = PRICE_SOURCE_CONFIG[priceSource].staleAfterHours * 60 * 60 * 1000;
+  const pricedAt = new Date(asset.lastPriceUpdatedAt).getTime();
+
+  // Measured against the freshest price on the page rather than against the
+  // clock. Both times come from the server, so the comparison holds whatever
+  // zone it keeps — and this is the case the ticket is actually about: one
+  // holding left behind while the rows beside it priced fine.
+  if (freshestOnPage !== null && new Date(freshestOnPage).getTime() - pricedAt > windowMs) {
+    return true;
+  }
+
+  // Backstop for a page where nothing has been refreshed in a long time, so no
+  // row is fresh enough to measure the others against. Here the browser's clock
+  // is the only reference left, hence the slack: a warning that arrives a day
+  // late beats one that fires on every row forever because the server keeps UTC
+  // and the reader does not.
+  return Date.now() - pricedAt > windowMs + ZONE_SLACK_MS;
+}
+
+/**
+ * The same reasons as a badge for the Price column, which is 9rem wide — the
+ * sentences below wrap to four lines there and pull the row out of alignment.
+ * Each stands on its own, since the cell has no sentence to finish.
+ */
+export const PRICE_FAILURE_LABEL: Record<PriceFailureReason, string> = {
+  NOT_FOUND: 'No such ticker',
+  UNAVAILABLE: 'Feed unreachable',
+  CURRENCY_UNSUPPORTED: 'Currency unsupported',
+};
+
+/**
+ * The badge for a price that is only old. After a reload that is all a row can
+ * know — nothing persists the reason — so it says exactly that and no more.
+ */
+export const STALE_PRICE_LABEL = 'Not updated lately';
 
 /**
  * Why a holding came back unpriced, in words, to finish the sentence
