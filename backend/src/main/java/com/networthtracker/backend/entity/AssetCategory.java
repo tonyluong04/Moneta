@@ -43,6 +43,18 @@ public class AssetCategory {
     @Column(name = "price_source", length = 10)
     private PriceSource priceSource;
 
+    /**
+     * True for the one category that is the user's own home. The FIRE view (6.5)
+     * leaves these assets out, because a house you live in cannot fund your
+     * retirement — you cannot sell 3% of it a year to live on (PRD §4.3.2).
+     *
+     * A column for the same reason price_source is one: the metadata belongs in
+     * data, so nothing has to recognise the category by its name. Always false for
+     * a category a user added — see V14.
+     */
+    @Column(name = "is_ppor", nullable = false)
+    private boolean ppor;
+
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
 
@@ -104,6 +116,14 @@ public class AssetCategory {
 
     public void setPriceSource(PriceSource priceSource) {
         this.priceSource = priceSource;
+    }
+
+    public boolean isPpor() {
+        return ppor;
+    }
+
+    public void setPpor(boolean ppor) {
+        this.ppor = ppor;
     }
 
     public LocalDateTime getCreatedAt() {
