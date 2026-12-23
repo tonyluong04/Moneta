@@ -47,16 +47,41 @@ public class PortfolioService {
      * preferred currency's minor unit (PRD §4.5.3).
      */
     public PortfolioSummaryResponse buildSummary(User user) {
+        PortfolioTotals totals = computeTotals(user);
+
+        PortfolioSummaryResponse response = new PortfolioSummaryResponse();
+        response.setCurrency(totals.currency());
+        response.setTotalAssets(totals.totalAssets());
+        response.setTotalLiabilities(totals.totalLiabilities());
+        response.setNetWorth(totals.netWorth());
+        response.setAssetCategories(categoryTotals(totals.totalByCategoryId(), totals.currency()));
+        return response;
+    }
+
+    /**
+     * The arithmetic behind both readers of a portfolio: the overview above, and
+     * the snapshot writer that freezes a month (6.2). One walk, so neither sums
+     * for itself — see PortfolioTotals for what comes out and why net worth is
+     * rounded separately rather than derived.
+     *
+     * pporValue is decided by the category's is_ppor flag, never by its name: the
+     * same rule price_source follows.
+     */
+    public PortfolioTotals computeTotals(User user) {
         String target = user.getPreferredCurrency();
         List<Asset> assets = assetRepository.findByUserOrdered(user);
         List<Liability> liabilities = liabilityRepository.findByUserOrdered(user);
 
         BigDecimal totalAssets = BigDecimal.ZERO;
+        BigDecimal pporValue = BigDecimal.ZERO;
         Map<Integer, BigDecimal> totalByCategoryId = new HashMap<>();
         for (Asset asset : assets) {
             BigDecimal value = currencyConverter.convert(asset.getValue(), asset.getCurrency(), target);
             totalAssets = totalAssets.add(value);
             totalByCategoryId.merge(asset.getCategory().getId(), value, BigDecimal::add);
+            if (asset.getCategory().isPpor()) {
+                pporValue = pporValue.add(value);
+            }
         }
 
         BigDecimal totalLiabilities = BigDecimal.ZERO;
@@ -65,13 +90,13 @@ public class PortfolioService {
                     currencyConverter.convert(liability.getValue(), liability.getCurrency(), target));
         }
 
-        PortfolioSummaryResponse response = new PortfolioSummaryResponse();
-        response.setCurrency(target);
-        response.setTotalAssets(currencyConverter.round(totalAssets, target));
-        response.setTotalLiabilities(currencyConverter.round(totalLiabilities, target));
-        response.setNetWorth(currencyConverter.round(totalAssets.subtract(totalLiabilities), target));
-        response.setAssetCategories(categoryTotals(totalByCategoryId, target));
-        return response;
+        return new PortfolioTotals(
+                target,
+                currencyConverter.round(totalAssets, target),
+                currencyConverter.round(totalLiabilities, target),
+                currencyConverter.round(totalAssets.subtract(totalLiabilities), target),
+                currencyConverter.round(pporValue, target),
+                totalByCategoryId);
     }
 
     // walk every seeded category in card order, so an empty category still gets a zero card

@@ -61,13 +61,13 @@ class PortfolioServiceTest {
 
         when(assetRepository.findByUserOrdered(user)).thenReturn(assets);
         when(liabilityRepository.findByUserOrdered(user)).thenReturn(liabilities);
-        when(assetCategoryRepository.findAllOrdered()).thenReturn(List.of(cash, shares));
         lenient().when(fxRateRepository.findLatestRateDate()).thenReturn(Optional.of(RATE_DAY));
         rate("USD", "1");
     }
 
     @Test
     void mixedCurrencyRowsAreConvertedBeforeTheyAreSummed() {
+        when(assetCategoryRepository.findAllOrdered()).thenReturn(List.of(cash, shares));
         rate("AUD", "1.5");
         asset(cash, "1000.00", "AUD");
         asset(cash, "100.00", "USD");   // 150 AUD
@@ -85,6 +85,7 @@ class PortfolioServiceTest {
 
     @Test
     void totalsAreRoundedOnceNotSummedFromRoundedRows() {
+        when(assetCategoryRepository.findAllOrdered()).thenReturn(List.of(cash, shares));
         // each US$0.01 is A$0.01333…, which would round to A$0.01 on its own;
         // three of them, summed unrounded, are A$0.04 — not A$0.03
         rate("AUD", "1.333333");
@@ -101,6 +102,7 @@ class PortfolioServiceTest {
 
     @Test
     void totalsAreRoundedToThePreferredCurrencysMinorUnit() {
+        when(assetCategoryRepository.findAllOrdered()).thenReturn(List.of(cash, shares));
         user.setPreferredCurrency("JPY");
         rate("JPY", "150.123");
         asset(cash, "10.00", "USD");    // ¥1,501.23
@@ -112,6 +114,7 @@ class PortfolioServiceTest {
 
     @Test
     void aCardCarriesItsPriceSourceSoTheOverviewCanLinkWithoutGuessingByName() {
+        when(assetCategoryRepository.findAllOrdered()).thenReturn(List.of(cash, shares));
         shares.setPriceSource(PriceSource.STOCK);
         asset(cash, "1000.00", "AUD");
 
@@ -119,6 +122,31 @@ class PortfolioServiceTest {
 
         assertThat(priceSourceOf(summary, "Shares")).isEqualTo(PriceSource.STOCK);
         assertThat(priceSourceOf(summary, "Cash")).isNull();
+    }
+
+    @Test
+    void pporValueCarriesOnlyTheCategoriesFlaggedAsTheUsersOwnHome() {
+        // what 6.2 freezes so 6.5 can take the house back out of past net worth.
+        // Decided by the flag, never by the category's name
+        AssetCategory home = category(3, "Property - PPOR");
+        home.setPpor(true);
+        asset(home, "800000.00", "AUD");
+        asset(cash, "50000.00", "AUD");
+        asset(shares, "120000.00", "AUD");
+        liability("300000.00", "AUD");
+
+        PortfolioTotals totals = service.computeTotals(user);
+
+        assertThat(totals.pporValue()).isEqualByComparingTo("800000.00");
+        assertThat(totals.totalAssets()).isEqualByComparingTo("970000.00");
+        assertThat(totals.netWorth()).isEqualByComparingTo("670000.00");
+    }
+
+    @Test
+    void pporValueIsZeroForAUserWithNoHome() {
+        asset(cash, "50000.00", "AUD");
+
+        assertThat(service.computeTotals(user).pporValue()).isEqualByComparingTo("0");
     }
 
     private void rate(String code, String unitsPerUsd) {
