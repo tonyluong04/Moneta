@@ -93,6 +93,18 @@ class CurrencyConverterTest {
     }
 
     @Test
+    void datedConvertAndRoundRoundsTheDatedResultToTheTargetsMinorUnit() {
+        when(fxRateRepository.findLatestRateDateOnOrBefore(NOV_5)).thenReturn(Optional.of(NOV_1));
+        rate("USD", NOV_1, "1");
+        rate("AUD", NOV_1, "1.498714");
+
+        // 600 x 1.498714 = 899.2284, which is 899.23 to the cent
+        BigDecimal result = converter.convertAndRound(new BigDecimal("600.00"), "USD", "AUD", NOV_5);
+
+        assertThat(result).isEqualTo(new BigDecimal("899.23"));
+    }
+
+    @Test
     void dateBeforeAllHistoryFallsBackToTheOldestSet() {
         LocalDate longAgo = LocalDate.of(2020, 1, 1);
         when(fxRateRepository.findLatestRateDateOnOrBefore(longAgo)).thenReturn(Optional.empty());

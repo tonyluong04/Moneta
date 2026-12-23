@@ -75,6 +75,15 @@ public class CurrencyConverter {
         return round(convert(amount, from, to), to);
     }
 
+    /**
+     * The same, at the rates of a given day — for a figure that was settled then
+     * and is shown on its own, like one point on the net worth line (6.3). Never
+     * sum these either.
+     */
+    public BigDecimal convertAndRound(BigDecimal amount, String from, String to, LocalDate date) {
+        return round(convert(amount, from, to, date), to);
+    }
+
     private BigDecimal convertWithSet(BigDecimal amount, String from, String to, LocalDate setDate) {
         return amount.multiply(rateOf(to, setDate))
                 .divide(rateOf(from, setDate), SCALE, RoundingMode.HALF_EVEN);

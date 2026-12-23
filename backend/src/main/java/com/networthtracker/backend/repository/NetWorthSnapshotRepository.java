@@ -5,6 +5,7 @@ import com.networthtracker.backend.entity.User;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -20,4 +21,7 @@ public interface NetWorthSnapshotRepository extends JpaRepository<NetWorthSnapsh
      * unique index on (user_id, snapshot_date) demands.
      */
     Optional<NetWorthSnapshot> findByUserAndSnapshotDate(User user, LocalDate snapshotDate);
+
+    /** A user's whole history, oldest first — the net worth line, left to right. */
+    List<NetWorthSnapshot> findByUserOrderBySnapshotDateAsc(User user);
 }
