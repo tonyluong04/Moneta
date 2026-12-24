@@ -9,6 +9,20 @@
  * light chart surface. The budgeted/actual pair passes every gate — lightness
  * band, chroma floor, CVD separation (worst ΔE 24.7 protan) and contrast.
  */
+/**
+ * Axis, grid and dot presentation shared by the charts. Not colours exactly, but
+ * they live here for the same reason the colours do: every chart in the app
+ * should look like the same chart, and these were duplicated verbatim between
+ * the budget line and the net worth line before they were pulled out.
+ */
+export const CHART_GRID_STROKE = '#f1f5f9';
+export const CHART_TICK = { fill: '#94a3b8', fontSize: 11 } as const;
+
+/** A hollow dot on a line of the given colour, so the line reads through it. */
+export function chartDot(stroke: string) {
+  return { r: 4, fill: '#ffffff', stroke, strokeWidth: 2 };
+}
+
 export const SERIES_BUDGETED = '#2a78d6';
 export const SERIES_ACTUAL = '#eb6834';
 

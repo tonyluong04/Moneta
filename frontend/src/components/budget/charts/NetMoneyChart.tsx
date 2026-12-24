@@ -11,7 +11,7 @@ import {
   YAxis,
 } from 'recharts';
 import { formatAxisCurrency, formatCurrency } from '@/lib/format';
-import { LINE_NET } from '@/lib/chartColors';
+import { CHART_GRID_STROKE, CHART_TICK, chartDot, LINE_NET } from '@/lib/chartColors';
 import { formatMonthShort } from '@/lib/month';
 import type { MonthlyNet } from '@/types/report';
 
@@ -108,11 +108,11 @@ export default function NetMoneyChart({ netMoney, currency, selectedMonth }: Net
     <>
       <ResponsiveContainer width="100%" height={260}>
         <LineChart data={rows} margin={{ top: 8, right: 24, bottom: 4, left: 4 }}>
-          <CartesianGrid vertical={false} stroke="#f1f5f9" />
+          <CartesianGrid vertical={false} stroke={CHART_GRID_STROKE} />
           <XAxis
             dataKey="month"
             tickFormatter={formatMonthShort}
-            tick={{ fill: '#94a3b8', fontSize: 11 }}
+            tick={CHART_TICK}
             axisLine={false}
             tickLine={false}
             interval="preserveStartEnd"
@@ -124,7 +124,7 @@ export default function NetMoneyChart({ netMoney, currency, selectedMonth }: Net
               // would land on formatAxisCurrency's currency parameter
               (value: number) => formatAxisCurrency(value, currency)
             }
-            tick={{ fill: '#94a3b8', fontSize: 11 }}
+            tick={CHART_TICK}
             axisLine={false}
             tickLine={false}
           />
@@ -138,7 +138,7 @@ export default function NetMoneyChart({ netMoney, currency, selectedMonth }: Net
             dataKey="net"
             stroke={LINE_NET}
             strokeWidth={2}
-            dot={{ r: 4, fill: '#ffffff', stroke: LINE_NET, strokeWidth: 2 }}
+            dot={chartDot(LINE_NET)}
             activeDot={{ r: 6 }}
           />
 

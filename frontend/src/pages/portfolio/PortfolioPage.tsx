@@ -3,9 +3,11 @@
  * one card per asset category with its share of total assets as a ring, then the
  * panel that adds, edits and deletes assets and liabilities.
  *
- * One request feeds both. Every amount is formatted with the currency the
- * response carries, not the profile's, so the label always matches the numbers.
- * The net-worth-over-time line arrives with snapshots in Phase 6.
+ * One request feeds the hero and the cards. Every amount is formatted with the
+ * currency the response carries, not the profile's, so the label always matches
+ * the numbers. The net worth over time line sits between them and fetches its
+ * own history — a different endpoint, whose points are each converted at the
+ * rates of their own date (6.3).
  *
  * Every change in the manage panel bumps `reloadKey`, which refetches the summary
  * so the hero and rings follow along. Only the first load shows "Loading…".
@@ -13,6 +15,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import NetWorthHero from '@/components/portfolio/NetWorthHero';
+import NetWorthChart from '@/components/portfolio/NetWorthChart';
 import CategoryCard from '@/components/portfolio/CategoryCard';
 import ManagePanel from '@/components/portfolio/manage/ManagePanel';
 import { fetchPortfolioSummary } from '@/lib/portfolioApi';
@@ -66,6 +69,9 @@ export default function PortfolioPage() {
   return (
     <div className="space-y-6">
       <NetWorthHero summary={summary} />
+
+      {/* the totals decide whether Save Snapshot is offered at all — see the prop */}
+      <NetWorthChart hasHoldings={summary.totalAssets !== 0 || summary.totalLiabilities !== 0} />
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {summary.assetCategories.map((category) => (
